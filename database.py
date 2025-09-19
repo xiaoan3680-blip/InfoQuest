@@ -108,7 +108,7 @@ def save_search_result(search_type: str, search_query: str, result_data: dict, u
 try:
     create_tables()
 except Exception as e:
-    print(f"Error creating tables: {str(e)}")ats)
+    print(f"Error creating tables: {str(e)}")
 
         db.commit()
         return True
