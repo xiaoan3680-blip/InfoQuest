@@ -96,6 +96,19 @@ def save_search_result(search_type: str, search_query: str, result_data: dict, u
                 failed_searches=0 if is_successful else 1
             )
             db.add(stats)
+        
+        db.commit()
+    except Exception as e:
+        print(f"Database error: {str(e)}")
+        db.rollback()
+    finally:
+        db.close()
+
+# Initialize database tables when module is imported
+try:
+    create_tables()
+except Exception as e:
+    print(f"Error creating tables: {str(e)}")ats)
 
         db.commit()
         return True
@@ -155,7 +168,68 @@ def get_search_stats():
         print(f"Database error: {str(e)}")
         return []
     finally:
-        try:
+        db.close()
+
+def get_search_history(limit: int = 50):
+    """
+    Get search history from database
+    """
+    db = SessionLocal()
+    try:
+        history = db.query(SearchHistory).order_by(SearchHistory.created_at.desc()).limit(limit).all()
+        return [
+            {
+                "ID": record.id,
+                "Loại": record.search_type,
+                "Truy vấn": record.search_query,
+                "Thành công": "Có" if record.is_successful else "Không",
+                "Lỗi": record.error_message or "",
+                "Thời gian": record.created_at.strftime("%Y-%m-%d %H:%M:%S") if record.created_at else "N/A"
+            }
+            for record in history
+        ]
+    except Exception as e:
+        print(f"Database error: {str(e)}")
+        return []
+    finally:
+        db.close()
+
+def get_search_trends(days: int = 7):
+    """
+    Get search trends for the last N days
+    """
+    db = SessionLocal()
+    try:
+        from sqlalchemy import func, text
+        end_date = datetime.datetime.now()
+        start_date = end_date - datetime.timedelta(days=days)
+        
+        trends = db.query(
+            func.date(SearchHistory.created_at).label('date'),
+            SearchHistory.search_type,
+            func.count(SearchHistory.id).label('count')
+        ).filter(
+            SearchHistory.created_at >= start_date
+        ).group_by(
+            func.date(SearchHistory.created_at),
+            SearchHistory.search_type
+        ).order_by(
+            func.date(SearchHistory.created_at)
+        ).all()
+        
+        return [
+            {
+                "Ngày": trend.date.strftime("%Y-%m-%d") if trend.date else "N/A",
+                "Loại": trend.search_type,
+                "Số lượng": trend.count
+            }
+            for trend in trends
+        ]
+    except Exception as e:
+        print(f"Database error: {str(e)}")
+        return []
+    finally:
+        db.close()
             db.close()
         except:
             pass

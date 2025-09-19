@@ -768,9 +768,11 @@ with tab7:
                         st.write(f"Debug: {chart_error}")
         else:
             st.info("📝 Chưa có dữ liệu thống kê. Hãy thực hiện một vài tìm kiếm!")
+    except Exception as e:
+        st.error(f"Lỗi khi tải thống kê: {str(e)}")
     
     # Display search trends
-    st.subheader("📅 xu hướng tìm kiếm 7 ngày qua")
+    st.subheader("📅 Xu hướng tìm kiếm 7 ngày qua")
     trends_data = get_search_trends(7)
     if trends_data:
         trends_df = pd.DataFrame(trends_data)
