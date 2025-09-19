@@ -137,14 +137,17 @@ def get_search_stats():
     db = SessionLocal()
     try:
         stats = db.query(SearchStats).all()
+        if not stats:
+            return []
+        
         return [
             {
                 "Loại tìm kiếm": stat.search_type,
-                "Tổng số": stat.total_searches,
-                "Thành công": stat.successful_searches,
-                "Thất bại": stat.failed_searches,
+                "Tổng số": stat.total_searches or 0,
+                "Thành công": stat.successful_searches or 0,
+                "Thất bại": stat.failed_searches or 0,
                 "Tỷ lệ thành công": f"{(stat.successful_searches/stat.total_searches*100):.1f}%" if (stat.total_searches and stat.total_searches > 0) else "0%",
-                "Cập nhật cuối": stat.last_updated.strftime("%Y-%m-%d %H:%M:%S")
+                "Cập nhật cuối": stat.last_updated.strftime("%Y-%m-%d %H:%M:%S") if stat.last_updated else "N/A"
             }
             for stat in stats
         ]
@@ -152,7 +155,10 @@ def get_search_stats():
         print(f"Database error: {str(e)}")
         return []
     finally:
-        db.close()
+        try:
+            db.close()
+        except:
+            pass
 
 def get_search_trends(days: int = 7):
     """
@@ -161,6 +167,10 @@ def get_search_trends(days: int = 7):
     db = SessionLocal()
     try:
         from sqlalchemy import func, text
+        import datetime
+
+        # Calculate the date threshold
+        date_threshold = datetime.date.today() - datetime.timedelta(days=days)
 
         # Get daily search counts for the last N days
         query = text("""
@@ -169,15 +179,15 @@ def get_search_trends(days: int = 7):
                 search_type,
                 COUNT(*) as search_count
             FROM search_history 
-            WHERE created_at >= CURRENT_DATE - INTERVAL '%(days_param)s day'
+            WHERE DATE(created_at) >= :date_threshold
             GROUP BY DATE(created_at), search_type
             ORDER BY search_date DESC, search_type
         """)
 
-        result = db.execute(query, {"days_param": days})
+        result = db.execute(query, {"date_threshold": date_threshold})
         trends = [
             {
-                "Ngày": row[0].strftime("%Y-%m-%d"),
+                "Ngày": row[0].strftime("%Y-%m-%d") if hasattr(row[0], 'strftime') else str(row[0]),
                 "Loại": row[1],
                 "Số lượng": row[2]
             }

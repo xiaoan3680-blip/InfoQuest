@@ -93,64 +93,82 @@ def check_tiktok(username):
     """
     Check TikTok profile information with improved accuracy
     """
-    url = f"https://www.tiktok.com/@{username}"
+    clean_username = username.replace('@', '').strip()
+    url = f"https://www.tiktok.com/@{clean_username}"
     
     try:
         response = safe_request(url)
         if response is None:
-            return {"Loại": "TikTok", "Username": username, "Lỗi": "Không thể kết nối"}
+            return {"Loại": "TikTok", "Username": clean_username, "Lỗi": "Không thể kết nối tới TikTok"}
         
         html = response.text
+        
+        # Check if profile exists first
+        if '"statusCode":404' in html or 'Không thể tìm thấy' in html or 'Page not found' in html:
+            return {"Loại": "TikTok", "Username": clean_username, "Lỗi": "Profile không tồn tại"}
+        
+        # Initialize result
+        result = {
+            "Loại": "TikTok",
+            "Username": clean_username,
+            "Tên hiển thị": "Không xác định",
+            "Link": url,
+            "Avatar": "",
+            "Status": "Tìm thấy profile"
+        }
         
         # Multiple patterns for better accuracy
         patterns = {
             'nickname': [
                 r'"nickname":"([^"]+)"',
-                r'<title>([^|]+)\|',
-                r'"author":{"id":"[^"]+","uniqueId":"[^"]+","nickname":"([^"]+)"'
+                r'<title>([^|@]+)',
+                r'"author":\{"id":"[^"]+","uniqueId":"[^"]+","nickname":"([^"]+)"',
+                r'"uniqueId":"[^"]+","nickname":"([^"]+)"'
             ],
             'uniqueId': [
                 r'"uniqueId":"([^"]+)"',
-                r'/@([^/"]+)',
-                r'"author":{"id":"[^"]+","uniqueId":"([^"]+)"'
+                r'/@([^/"?&]+)',
+                r'"author":\{"id":"[^"]+","uniqueId":"([^"]+)"'
             ],
             'avatar': [
                 r'"avatarLarger":"([^"]+)"',
                 r'"avatarMedium":"([^"]+)"',
-                r'"avatarThumb":"([^"]+)"'
+                r'"avatarThumb":"([^"]+)"',
+                r'"avatar":"([^"]+)"'
             ]
         }
         
-        result = {
-            "Loại": "TikTok",
-            "Username": username,
-            "Tên hiển thị": "Không xác định",
-            "Link": url,
-            "Avatar": ""
-        }
-        
         # Try multiple patterns for each field
+        found_data = False
         for field, pattern_list in patterns.items():
             for pattern in pattern_list:
-                match = re.search(pattern, html)
+                match = re.search(pattern, html, re.IGNORECASE)
                 if match:
-                    value = match.group(1)
-                    if field == 'nickname':
-                        result["Tên hiển thị"] = value.replace('\\u', '')
-                    elif field == 'uniqueId':
-                        result["Username"] = value
-                    elif field == 'avatar':
-                        result["Avatar"] = value.replace("\\u0026", "&")
+                    value = match.group(1).strip()
+                    if value and value != "":
+                        found_data = True
+                        if field == 'nickname':
+                            # Clean up the nickname
+                            clean_name = value.replace('\\u', '').replace(' | TikTok', '').strip()
+                            if clean_name and len(clean_name) > 0:
+                                result["Tên hiển thị"] = clean_name
+                        elif field == 'uniqueId':
+                            if value != clean_username:
+                                result["Username"] = value
+                        elif field == 'avatar':
+                            clean_avatar = value.replace("\\u0026", "&").replace("\\", "")
+                            if clean_avatar.startswith('http'):
+                                result["Avatar"] = clean_avatar
                     break
         
-        # Check if profile exists by looking for key indicators
-        if '"statusCode":404' in html or 'Không thể tìm thấy' in html:
-            return {"Loại": "TikTok", "Username": username, "Lỗi": "Profile không tồn tại"}
-        
-        return result
+        # If we found some data, consider it successful
+        if found_data or ('tiktok' in html.lower() and clean_username.lower() in html.lower()):
+            return result
+        else:
+            return {"Loại": "TikTok", "Username": clean_username, "Lỗi": "Không thể lấy thông tin profile"}
         
     except Exception as e:
-        return {"Loại": "TikTok", "Username": username, "Lỗi": f"Lỗi xử lý: {str(e)}"}
+        return {"Loại": "TikTok", "Username": clean_username, "Lỗi": f"Lỗi kết nối: {str(e)}"}
 
 @st.cache_data(ttl=600)  # Cache for 10 minutes
 def check_instagram(username):
@@ -530,6 +548,10 @@ with tab3:
                 
                 if "Lỗi" in data:
                     st.error(f"❌ {data['Lỗi']}")
+                    # Show debug info for TikTok issues
+                    with st.expander("🔍 Thông tin debug"):
+                        st.write("Dữ liệu trả về:")
+                        st.json(data)
                 else:
                     st.success("✅ Tìm thấy thông tin!")
                     
@@ -541,17 +563,29 @@ with tab3:
                                 st.image(data['Avatar'], width=150)
                             except Exception:
                                 st.markdown("🖼️ *Avatar không thể hiển thị*")
-                                st.markdown(f"[Xem avatar]({data['Avatar']})")
+                                if data.get('Avatar'):
+                                    st.markdown(f"[Xem avatar]({data['Avatar']})")
                     
                     with col_info:
-                        st.markdown(f"**Tên hiển thị:** {data.get('Tên hiển thị', 'N/A')}")
-                        st.markdown(f"**Username:** @{data.get('Username', 'N/A')}")
+                        # Display all available information
+                        display_name = data.get('Tên hiển thị', 'Không xác định')
+                        username_display = data.get('Username', username)
+                        
+                        st.markdown(f"**Tên hiển thị:** {display_name}")
+                        st.markdown(f"**Username:** @{username_display}")
+                        
                         if data.get('Link'):
                             st.markdown(f"**Profile:** [🔗 Xem Profile]({data['Link']})")
                         
+                        # Show raw data for debugging
+                        with st.expander("📊 Dữ liệu chi tiết"):
+                            for key, value in data.items():
+                                if key not in ['Loại']:
+                                    st.write(f"**{key}:** {value}")
+                        
                         # Copy button
                         if st.button("📋 Copy Username", key="copy_tiktok"):
-                            st.code(f"@{username}", language=None)
+                            st.code(f"@{username_display}", language=None)
                             st.info("✅ Username đã được hiển thị để copy!")
             else:
                 st.warning("⚠️ Vui lòng nhập TikTok username!")
@@ -700,27 +734,40 @@ with tab7:
     st.header("📊 Thống kê & Phân tích")
     
     # Display search statistics
-    stats_data = get_search_stats()
-    if stats_data:
-        st.subheader("📈 Thống kê tổng quan")
-        stats_df = pd.DataFrame(stats_data)
-        st.dataframe(stats_df, width='stretch')
-        
-        # Create charts
-        col1, col2 = st.columns(2)
-        with col1:
-            # Pie chart for search types
-            if not stats_df.empty:
-                st.subheader("🥧 Phân bố loại tìm kiếm")
-                fig_data = stats_df.set_index('Loại tìm kiếm')['Tổng số']
-                st.bar_chart(fig_data)
-        
-        with col2:
-            # Success rate chart
-            if not stats_df.empty:
-                st.subheader("✅ Tỷ lệ thành công")
-                success_data = stats_df.set_index('Loại tìm kiếm')[['Thành công', 'Thất bại']]
-                st.bar_chart(success_data)
+    try:
+        stats_data = get_search_stats()
+        if stats_data and len(stats_data) > 0:
+            st.subheader("📈 Thống kê tổng quan")
+            stats_df = pd.DataFrame(stats_data)
+            st.dataframe(stats_df, use_container_width=True)
+            
+            # Create charts
+            col1, col2 = st.columns(2)
+            with col1:
+                # Bar chart for search types
+                if not stats_df.empty and len(stats_df) > 0:
+                    st.subheader("📊 Phân bố loại tìm kiếm")
+                    try:
+                        fig_data = stats_df.set_index('Loại tìm kiếm')['Tổng số']
+                        if not fig_data.empty:
+                            st.bar_chart(fig_data)
+                    except Exception as chart_error:
+                        st.write("Không thể hiển thị biểu đồ phân bố")
+                        st.write(f"Debug: {chart_error}")
+            
+            with col2:
+                # Success rate chart
+                if not stats_df.empty and len(stats_df) > 0:
+                    st.subheader("✅ Tỷ lệ thành công")
+                    try:
+                        success_data = stats_df.set_index('Loại tìm kiếm')[['Thành công', 'Thất bại']]
+                        if not success_data.empty:
+                            st.bar_chart(success_data)
+                    except Exception as chart_error:
+                        st.write("Không thể hiển thị biểu đồ tỷ lệ")
+                        st.write(f"Debug: {chart_error}")
+        else:
+            st.info("📝 Chưa có dữ liệu thống kê. Hãy thực hiện một vài tìm kiếm!")
     
     # Display search trends
     st.subheader("📅 xu hướng tìm kiếm 7 ngày qua")
