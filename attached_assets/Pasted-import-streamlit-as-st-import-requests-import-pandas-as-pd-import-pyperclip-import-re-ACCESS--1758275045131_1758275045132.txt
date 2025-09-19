@@ -1,0 +1,134 @@
+import streamlit as st
+import requests
+import pandas as pd
+import pyperclip
+import re
+
+ACCESS_TOKEN = st.secrets["ACCESS_TOKEN"] if "ACCESS_TOKEN" in st.secrets else "YOUR_FACEBOOK_ACCESS_TOKEN"
+
+def get_fb_info(fb_id):
+    url = f"https://graph.facebook.com/{fb_id}?fields=id,name,link,picture&access_token={ACCESS_TOKEN}"
+    try:
+        res = requests.get(url, timeout=10).json()
+        if "error" in res:
+            return {"Loại": "Facebook", "ID": fb_id, "Lỗi": res["error"]["message"]}
+        return {
+            "Loại": "Facebook",
+            "ID": res.get("id"),
+            "Tên": res.get("name"),
+            "Link": res.get("link"),
+            "Avatar": res.get("picture", {}).get("data", {}).get("url")
+        }
+    except Exception as e:
+        return {"Loại": "Facebook", "ID": fb_id, "Lỗi": str(e)}
+
+def check_phone(phone):
+    return {
+        "Loại": "Phone",
+        "SĐT": phone,
+        "Facebook Search": f"https://www.facebook.com/search/top?q={phone}",
+        "Google Search": f"https://www.google.com/search?q={phone}",
+        "Truecaller": f"https://www.truecaller.com/search/vn/{phone}"
+    }
+
+def check_tiktok(username):
+    url = f"https://www.tiktok.com/@{username}"
+    headers = {"User-Agent": "Mozilla/5.0"}
+    try:
+        res = requests.get(url, headers=headers, timeout=10)
+        if res.status_code == 200:
+            html = res.text
+            match_name = re.search(r'"nickname":"(.*?)"', html)
+            nickname = match_name.group(1) if match_name else "Không tìm thấy"
+            match_avatar = re.search(r'"avatarLarger":"(.*?)"', html)
+            avatar = match_avatar.group(1).replace("\\u0026", "&") if match_avatar else ""
+            match_id = re.search(r'"uniqueId":"(.*?)"', html)
+            unique_id = match_id.group(1) if match_id else username
+            return {
+                "Loại": "TikTok",
+                "Username": unique_id,
+                "Tên hiển thị": nickname,
+                "Link": url,
+                "Avatar": avatar
+            }
+        else:
+            return {"Loại": "TikTok", "Username": username, "Lỗi": f"Status {res.status_code}"}
+    except Exception as e:
+        return {"Loại": "TikTok", "Username": username, "Lỗi": str(e)}
+
+st.set_page_config(page_title="Checker Pro", layout="wide")
+st.title("📊 Checker Pro (Facebook + Phone + TikTok)")
+
+if "history" not in st.session_state:
+    st.session_state.history = []
+
+option = st.radio("Chọn chế độ:", ["🔵 Facebook ID", "📱 Số điện thoại", "🎵 TikTok Username"])
+
+theme = st.get_option("theme.base")
+
+if option == "🔵 Facebook ID":
+    fb_id = st.text_input("Nhập Facebook ID:")
+    if st.button("Check Facebook"):
+        data = get_fb_info(fb_id)
+        st.session_state.history.append(data)
+        if "Lỗi" in data:
+            st.error(f"❌ {data['Lỗi']}")
+        else:
+            st.markdown(
+                f"""
+                <div style="border:2px solid #1877F2; border-radius:10px; padding:15px; margin:10px 0; background-color:#E7F3FF; text-align:center;">
+                    <img src="{data['Avatar']}" width="100" style="border-radius:50%;"><br>
+                    <b>{data['Tên']}</b><br>
+                    <a href="{data['Link']}" target="_blank">🔗 Xem Profile</a><br>
+                    <small>ID: {data['ID']}</small>
+                </div>
+                """, unsafe_allow_html=True)
+            if st.button("📋 Copy ID"):
+                pyperclip.copy(data["ID"])
+                st.info("ID đã copy!")
+
+elif option == "📱 Số điện thoại":
+    phone = st.text_input("Nhập số điện thoại:")
+    if st.button("Check Phone"):
+        data = check_phone(phone)
+        st.session_state.history.append(data)
+        st.markdown(
+            f"""
+            <div style="border:2px solid #FF7F00; border-radius:10px; padding:15px; margin:10px 0; background-color:#FFF3E0; text-align:left;">
+                <b>Số điện thoại: {data['SĐT']}</b><br><br>
+                ➡️ <a href="{data['Facebook Search']}" target="_blank">Facebook Search</a><br>
+                ➡️ <a href="{data['Google Search']}" target="_blank">Google Search</a><br>
+                ➡️ <a href="{data['Truecaller']}" target="_blank">Truecaller</a><br>
+            </div>
+            """, unsafe_allow_html=True)
+        if st.button("📋 Copy Phone"):
+            pyperclip.copy(phone)
+            st.info("SĐT đã copy!")
+
+elif option == "🎵 TikTok Username":
+    username = st.text_input("Nhập TikTok username (không có @):")
+    if st.button("Check TikTok"):
+        data = check_tiktok(username)
+        st.session_state.history.append(data)
+        if "Lỗi" in data:
+            st.error(f"❌ {data['Lỗi']}")
+        else:
+            st.markdown(
+                f"""
+                <div style="border:2px solid #FE2C55; border-radius:10px; padding:15px; margin:10px 0; background-color:#FFECEF; text-align:center;">
+                    <img src="{data['Avatar']}" width="100" style="border-radius:50%;"><br>
+                    <b>{data['Tên hiển thị']}</b><br>
+                    <a href="{data['Link']}" target="_blank">🔗 Xem Profile</a><br>
+                    <small>@{data['Username']}</small>
+                </div>
+                """, unsafe_allow_html=True)
+            if st.button("📋 Copy Username"):
+                pyperclip.copy(username)
+                st.info("Username đã copy!")
+
+st.subheader("📋 Lịch sử tra cứu")
+if st.session_state.history:
+    df = pd.DataFrame(st.session_state.history)
+    st.dataframe(df)
+    st.download_button("⬇️ CSV", df.to_csv(index=False).encode("utf-8"), "history.csv", "text/csv")
+    st.download_button("⬇️ Excel", df.to_excel("history.xlsx", index=False), "history.xlsx")
