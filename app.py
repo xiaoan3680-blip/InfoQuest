@@ -240,10 +240,18 @@ if st.session_state.history:
     
     with col2:
         # Excel download
-        excel_buffer = BytesIO()
-        with pd.ExcelWriter(excel_buffer, engine='openpyxl') as writer:
-            df.to_excel(writer, index=False, sheet_name='History')
-        excel_data = excel_buffer.getvalue()
+        try:
+            excel_buffer = BytesIO()
+            df.to_excel(excel_buffer, index=False, sheet_name='History', engine='openpyxl')  # type: ignore
+            excel_data = excel_buffer.getvalue()
+        except Exception:
+            # Fallback: create a temporary file for Excel export
+            import tempfile
+            with tempfile.NamedTemporaryFile(suffix='.xlsx', delete=False) as tmp:
+                df.to_excel(tmp.name, index=False, sheet_name='History', engine='openpyxl')
+                with open(tmp.name, 'rb') as f:
+                    excel_data = f.read()
+            os.unlink(tmp.name)
         
         st.download_button(
             label="⬇️ Tải Excel",
