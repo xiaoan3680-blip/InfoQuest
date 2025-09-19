@@ -459,7 +459,11 @@ with tab1:
                     col_img, col_info = st.columns([1, 3])
                     with col_img:
                         if data.get('Avatar'):
-                            st.image(data['Avatar'], width=150)
+                            try:
+                                st.image(data['Avatar'], width=150)
+                            except Exception:
+                                st.markdown("🖼️ *Avatar không thể hiển thị*")
+                                st.markdown(f"[Xem avatar]({data['Avatar']})")
                     
                     with col_info:
                         st.markdown(f"**Tên:** {data.get('Tên', 'N/A')}")
@@ -533,7 +537,11 @@ with tab3:
                     col_img, col_info = st.columns([1, 3])
                     with col_img:
                         if data.get('Avatar'):
-                            st.image(data['Avatar'], width=150)
+                            try:
+                                st.image(data['Avatar'], width=150)
+                            except Exception:
+                                st.markdown("🖼️ *Avatar không thể hiển thị*")
+                                st.markdown(f"[Xem avatar]({data['Avatar']})")
                     
                     with col_info:
                         st.markdown(f"**Tên hiển thị:** {data.get('Tên hiển thị', 'N/A')}")
@@ -572,7 +580,11 @@ with tab4:
                     col_img, col_info = st.columns([1, 3])
                     with col_img:
                         if data.get('Avatar'):
-                            st.image(data['Avatar'], width=150)
+                            try:
+                                st.image(data['Avatar'], width=150)
+                            except Exception:
+                                st.markdown("🖼️ *Avatar không thể hiển thị*")
+                                st.markdown(f"[Xem avatar]({data['Avatar']})")
                     
                     with col_info:
                         st.markdown(f"**Tên hiển thị:** {data.get('Tên hiển thị', 'N/A')}")
@@ -613,7 +625,11 @@ with tab5:
                     col_img, col_info = st.columns([1, 3])
                     with col_img:
                         if data.get('Avatar'):
-                            st.image(data['Avatar'], width=150)
+                            try:
+                                st.image(data['Avatar'], width=150)
+                            except Exception:
+                                st.markdown("🖼️ *Avatar không thể hiển thị*")
+                                st.markdown(f"[Xem avatar]({data['Avatar']})")
                     
                     with col_info:
                         st.markdown(f"**Tên kênh:** {data.get('Tên kênh', 'N/A')}")
@@ -688,7 +704,7 @@ with tab7:
     if stats_data:
         st.subheader("📈 Thống kê tổng quan")
         stats_df = pd.DataFrame(stats_data)
-        st.dataframe(stats_df, use_container_width=True)
+        st.dataframe(stats_df, width='stretch')
         
         # Create charts
         col1, col2 = st.columns(2)
@@ -718,7 +734,7 @@ with tab7:
             
             # Show raw data
             with st.expander("Xem dữ liệu chi tiết"):
-                st.dataframe(trends_df, use_container_width=True)
+                st.dataframe(trends_df, width='stretch')
     else:
         st.info("📝 Chưa có dữ liệu xu hướng. Hãy thực hiện một vài tìm kiếm!")
         
@@ -729,7 +745,7 @@ with tab7:
         st.write(f"**Tổng số bản ghi:** {len(get_search_history(1000))}")
         st.write(f"**10 tìm kiếm gần nhất:**")
         recent_df = pd.DataFrame(db_history)
-        st.dataframe(recent_df, use_container_width=True)
+        st.dataframe(recent_df, width='stretch')
     else:
         st.info("📝 Chưa có dữ liệu trong cơ sở dữ liệu.")
 
@@ -749,7 +765,7 @@ if history_type == "📱 Phiên hiện tại":
     if st.session_state.history:
         st.write("**Lịch sử phiên làm việc hiện tại:**")
         df = pd.DataFrame(st.session_state.history)
-        st.dataframe(df, use_container_width=True)
+        st.dataframe(df, width='stretch')
         
         # Export options for session history
         col1, col2, col3 = st.columns([1, 1, 3])
@@ -809,7 +825,7 @@ else:
     db_history = get_search_history(limit)
     if db_history:
         db_df = pd.DataFrame(db_history)
-        st.dataframe(db_df, use_container_width=True)
+        st.dataframe(db_df, width='stretch')
         
         # Export options for database history
         col1, col2, col3 = st.columns([1, 1, 3])

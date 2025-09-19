@@ -19,7 +19,7 @@ class SearchHistory(Base):
     Table to store search history and results
     """
     __tablename__ = "search_history"
-    
+
     id = Column(Integer, primary_key=True, index=True)
     search_type = Column(String(50), nullable=False)  # Facebook, Phone, TikTok, Instagram, YouTube
     search_query = Column(String(255), nullable=False)  # The search input
@@ -34,7 +34,7 @@ class SearchStats(Base):
     Table to store aggregated search statistics
     """
     __tablename__ = "search_stats"
-    
+
     id = Column(Integer, primary_key=True, index=True)
     search_type = Column(String(50), nullable=False)
     total_searches = Column(Integer, default=0)
@@ -67,7 +67,7 @@ def save_search_result(search_type: str, search_query: str, result_data: dict, u
         # Determine if search was successful
         is_successful = "Lỗi" not in result_data
         error_message = result_data.get("Lỗi", "") if not is_successful else ""
-        
+
         # Save search history
         search_record = SearchHistory(
             search_type=search_type,
@@ -78,7 +78,7 @@ def save_search_result(search_type: str, search_query: str, result_data: dict, u
             user_ip=user_ip
         )
         db.add(search_record)
-        
+
         # Update or create search stats
         stats = db.query(SearchStats).filter(SearchStats.search_type == search_type).first()
         if stats:
@@ -96,7 +96,7 @@ def save_search_result(search_type: str, search_query: str, result_data: dict, u
                 failed_searches=0 if is_successful else 1
             )
             db.add(stats)
-        
+
         db.commit()
         return True
     except Exception as e:
@@ -161,7 +161,7 @@ def get_search_trends(days: int = 7):
     db = SessionLocal()
     try:
         from sqlalchemy import func, text
-        
+
         # Get daily search counts for the last N days
         query = text("""
             SELECT 
@@ -169,11 +169,11 @@ def get_search_trends(days: int = 7):
                 search_type,
                 COUNT(*) as search_count
             FROM search_history 
-            WHERE created_at >= CURRENT_DATE - INTERVAL %(days_param)s DAY
+            WHERE created_at >= CURRENT_DATE - INTERVAL '%(days_param)s day'
             GROUP BY DATE(created_at), search_type
             ORDER BY search_date DESC, search_type
         """)
-        
+
         result = db.execute(query, {"days_param": days})
         trends = [
             {
