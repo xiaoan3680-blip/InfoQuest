@@ -77,6 +77,189 @@ def check_tiktok(username):
     except Exception as e:
         return {"Loại": "TikTok", "Username": username, "Lỗi": str(e)}
 
+def check_instagram(username):
+    """
+    Check Instagram profile information
+    """
+    url = f"https://www.instagram.com/{username}/"
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36"
+    }
+    try:
+        res = requests.get(url, headers=headers, timeout=10)
+        if res.status_code == 200:
+            html = res.text
+            
+            # Check if profile exists (look for specific patterns)
+            if '"is_private":' in html:
+                # Extract basic information from JSON-LD or meta tags
+                full_name = "Không xác định"
+                avatar = ""
+                is_private = False
+                
+                # Try to extract full name
+                match_name = re.search(r'"full_name":"(.*?)"', html)
+                if match_name:
+                    full_name = match_name.group(1).replace('\\u', '')
+                
+                # Try to extract profile picture
+                match_avatar = re.search(r'"profile_pic_url":"(.*?)"', html)
+                if match_avatar:
+                    avatar = match_avatar.group(1).replace("\\u0026", "&")
+                
+                # Check if private
+                if '"is_private":true' in html:
+                    is_private = True
+                
+                return {
+                    "Loại": "Instagram",
+                    "Username": username,
+                    "Tên hiển thị": full_name,
+                    "Link": url,
+                    "Avatar": avatar,
+                    "Riêng tư": "Có" if is_private else "Không"
+                }
+            else:
+                return {"Loại": "Instagram", "Username": username, "Lỗi": "Profile không tồn tại hoặc bị khóa"}
+        else:
+            return {"Loại": "Instagram", "Username": username, "Lỗi": f"Status {res.status_code}"}
+    except Exception as e:
+        return {"Loại": "Instagram", "Username": username, "Lỗi": str(e)}
+
+def check_youtube(channel_input):
+    """
+    Check YouTube channel information
+    """
+    # Handle both channel URLs and channel names
+    if "youtube.com" in channel_input:
+        url = channel_input
+        if "/c/" in channel_input:
+            channel_name = channel_input.split("/c/")[-1]
+        elif "/channel/" in channel_input:
+            channel_name = channel_input.split("/channel/")[-1]
+        elif "/@" in channel_input:
+            channel_name = channel_input.split("/@")[-1]
+        else:
+            channel_name = "Unknown"
+    else:
+        channel_name = channel_input
+        url = f"https://www.youtube.com/@{channel_name}"
+    
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36"
+    }
+    
+    try:
+        res = requests.get(url, headers=headers, timeout=10)
+        if res.status_code == 200:
+            html = res.text
+            
+            # Check if channel exists
+            if '"@' in html or 'channel' in html.lower():
+                # Extract channel title
+                match_title = re.search(r'"title":"(.*?)"', html)
+                title = match_title.group(1) if match_title else "Không xác định"
+                
+                # Extract subscriber count (if available)
+                match_subs = re.search(r'"subscriberCountText":\{"simpleText":"(.*?)"', html)
+                subscribers = match_subs.group(1) if match_subs else "Không xác định"
+                
+                # Extract avatar
+                match_avatar = re.search(r'"avatar":\{"thumbnails":\[\{"url":"(.*?)"', html)
+                avatar = match_avatar.group(1) if match_avatar else ""
+                
+                return {
+                    "Loại": "YouTube",
+                    "Channel": channel_name,
+                    "Tên kênh": title,
+                    "Link": url,
+                    "Avatar": avatar,
+                    "Subscribers": subscribers
+                }
+            else:
+                return {"Loại": "YouTube", "Channel": channel_name, "Lỗi": "Kênh không tồn tại"}
+        else:
+            return {"Loại": "YouTube", "Channel": channel_name, "Lỗi": f"Status {res.status_code}"}
+    except Exception as e:
+        return {"Loại": "YouTube", "Channel": channel_name, "Lỗi": str(e)}
+
+def universal_search(query):
+    """
+    Perform universal search across multiple platforms
+    """
+    results = []
+    
+    # Detect query type
+    is_email = "@" in query and "." in query and not query.startswith("@")
+    is_phone = query.replace("+", "").replace("-", "").replace(" ", "").isdigit()
+    is_username = not is_email and not is_phone
+    
+    if is_email:
+        # Email search across platforms
+        email_domain = query.split("@")[1]
+        username_part = query.split("@")[0]
+        
+        results.append({
+            "Platform": "Email Info",
+            "Query": query,
+            "Type": "Email",
+            "Domain": email_domain,
+            "Username": username_part,
+            "Google Search": f"https://www.google.com/search?q=\"{query}\"",
+            "Facebook Search": f"https://www.facebook.com/search/top?q={query}",
+            "LinkedIn Search": f"https://www.linkedin.com/search/results/people/?keywords={query}"
+        })
+        
+        # Try username search on social platforms
+        if is_username:
+            results.append({
+                "Platform": "Social Media",
+                "Query": username_part,
+                "Instagram": f"https://www.instagram.com/{username_part}/",
+                "TikTok": f"https://www.tiktok.com/@{username_part}",
+                "YouTube": f"https://www.youtube.com/@{username_part}",
+                "Twitter": f"https://twitter.com/{username_part}"
+            })
+    
+    elif is_phone:
+        # Phone number search
+        results.append({
+            "Platform": "Phone Search",
+            "Query": query,
+            "Type": "Phone",
+            "Facebook Search": f"https://www.facebook.com/search/top?q={query}",
+            "Google Search": f"https://www.google.com/search?q={query}",
+            "Truecaller": f"https://www.truecaller.com/search/vn/{query}",
+            "WhatsApp": f"https://wa.me/{query.replace('+', '').replace('-', '').replace(' ', '')}"
+        })
+    
+    else:
+        # Username search across platforms
+        clean_username = query.replace("@", "")
+        results.append({
+            "Platform": "Social Media",
+            "Query": clean_username,
+            "Type": "Username",
+            "Facebook": f"https://www.facebook.com/{clean_username}",
+            "Instagram": f"https://www.instagram.com/{clean_username}/",
+            "TikTok": f"https://www.tiktok.com/@{clean_username}",
+            "YouTube": f"https://www.youtube.com/@{clean_username}",
+            "Twitter": f"https://twitter.com/{clean_username}",
+            "LinkedIn": f"https://www.linkedin.com/in/{clean_username}",
+            "GitHub": f"https://github.com/{clean_username}"
+        })
+        
+        # Add Google search
+        results.append({
+            "Platform": "Search Engines",
+            "Query": clean_username,
+            "Google": f"https://www.google.com/search?q=\"{clean_username}\"",
+            "Bing": f"https://www.bing.com/search?q={clean_username}",
+            "DuckDuckGo": f"https://duckduckgo.com/?q={clean_username}"
+        })
+    
+    return results
+
 def copy_to_clipboard_js(text):
     """
     Generate JavaScript code to copy text to clipboard
@@ -109,7 +292,7 @@ if "history" not in st.session_state:
     st.session_state.history = []
 
 # Create tabs for different search types  
-tab1, tab2, tab3, tab4 = st.tabs(["🔵 Facebook ID", "📱 Số điện thoại", "🎵 TikTok Username", "📊 Thống kê"])
+tab1, tab2, tab3, tab4, tab5, tab6, tab7 = st.tabs(["🔵 Facebook ID", "📱 Số điện thoại", "🎵 TikTok Username", "📷 Instagram", "🎬 YouTube", "🔍 Tìm kiếm tổng hợp", "📊 Thống kê"])
 
 # Facebook ID Tab
 with tab1:
@@ -224,8 +407,139 @@ with tab3:
             else:
                 st.warning("⚠️ Vui lòng nhập TikTok username!")
 
-# Analytics Tab
+# Instagram Tab
 with tab4:
+    st.header("📷 Tra cứu Instagram Username")
+    instagram_username = st.text_input("Nhập Instagram username (không có @):", key="instagram_input")
+    
+    col1, col2 = st.columns([1, 4])
+    with col1:
+        if st.button("Check Instagram", type="primary"):
+            if instagram_username:
+                with st.spinner("Đang tra cứu Instagram..."):
+                    data = check_instagram(instagram_username)
+                    st.session_state.history.append(data)
+                    # Save to database
+                    save_search_result("Instagram", instagram_username, data)
+                
+                if "Lỗi" in data:
+                    st.error(f"❌ {data['Lỗi']}")
+                else:
+                    st.success("✅ Tìm thấy thông tin!")
+                    
+                    # Display Instagram profile information
+                    col_img, col_info = st.columns([1, 3])
+                    with col_img:
+                        if data.get('Avatar'):
+                            st.image(data['Avatar'], width=150)
+                    
+                    with col_info:
+                        st.markdown(f"**Tên hiển thị:** {data.get('Tên hiển thị', 'N/A')}")
+                        st.markdown(f"**Username:** @{data.get('Username', 'N/A')}")
+                        st.markdown(f"**Riêng tư:** {data.get('Riêng tư', 'N/A')}")
+                        if data.get('Link'):
+                            st.markdown(f"**Profile:** [🔗 Xem Profile]({data['Link']})")
+                        
+                        # Copy button
+                        if st.button("📋 Copy Username", key="copy_instagram"):
+                            st.code(f"@{instagram_username}", language=None)
+                            st.info("✅ Username đã được hiển thị để copy!")
+            else:
+                st.warning("⚠️ Vui lòng nhập Instagram username!")
+
+# YouTube Tab
+with tab5:
+    st.header("🎬 Tra cứu YouTube Channel")
+    youtube_channel = st.text_input("Nhập YouTube channel name hoặc URL:", key="youtube_input")
+    st.caption("Ví dụ: @channelname hoặc https://www.youtube.com/@channelname")
+    
+    col1, col2 = st.columns([1, 4])
+    with col1:
+        if st.button("Check YouTube", type="primary"):
+            if youtube_channel:
+                with st.spinner("Đang tra cứu YouTube..."):
+                    data = check_youtube(youtube_channel)
+                    st.session_state.history.append(data)
+                    # Save to database
+                    save_search_result("YouTube", youtube_channel, data)
+                
+                if "Lỗi" in data:
+                    st.error(f"❌ {data['Lỗi']}")
+                else:
+                    st.success("✅ Tìm thấy thông tin!")
+                    
+                    # Display YouTube channel information
+                    col_img, col_info = st.columns([1, 3])
+                    with col_img:
+                        if data.get('Avatar'):
+                            st.image(data['Avatar'], width=150)
+                    
+                    with col_info:
+                        st.markdown(f"**Tên kênh:** {data.get('Tên kênh', 'N/A')}")
+                        st.markdown(f"**Channel:** {data.get('Channel', 'N/A')}")
+                        st.markdown(f"**Subscribers:** {data.get('Subscribers', 'N/A')}")
+                        if data.get('Link'):
+                            st.markdown(f"**Channel:** [🔗 Xem Channel]({data['Link']})")
+                        
+                        # Copy button
+                        if st.button("📋 Copy Channel", key="copy_youtube"):
+                            st.code(data.get('Link', youtube_channel), language=None)
+                            st.info("✅ Link channel đã được hiển thị để copy!")
+            else:
+                st.warning("⚠️ Vui lòng nhập YouTube channel!")
+
+# Universal Search Tab
+with tab6:
+    st.header("🔍 Tìm kiếm tổng hợp")
+    st.markdown("Tìm kiếm thông tin trên nhiều nền tảng cùng lúc với email, username hoặc số điện thoại")
+    
+    universal_query = st.text_input("Nhập email, username hoặc số điện thoại:", key="universal_input")
+    st.caption("Ví dụ: user@gmail.com, @username, hoặc +84912345678")
+    
+    col1, col2 = st.columns([1, 4])
+    with col1:
+        if st.button("Tìm kiếm tổng hợp", type="primary"):
+            if universal_query:
+                with st.spinner("Đang tìm kiếm trên nhiều nền tảng..."):
+                    results = universal_search(universal_query)
+                    
+                    # Save to database and session
+                    search_data = {"Loại": "Universal", "Query": universal_query, "Results": len(results)}
+                    st.session_state.history.append(search_data)
+                    save_search_result("Universal", universal_query, search_data)
+                
+                st.success(f"✅ Tìm thấy {len(results)} nhóm kết quả!")
+                
+                # Display results
+                for i, result in enumerate(results):
+                    with st.expander(f"📋 {result['Platform']} - {result.get('Type', 'Search')}", expanded=(i==0)):
+                        st.write(f"**Truy vấn:** {result['Query']}")
+                        
+                        # Display links in columns
+                        links = {k: v for k, v in result.items() if k not in ['Platform', 'Query', 'Type'] and isinstance(v, str) and v.startswith('http')}
+                        
+                        if links:
+                            # Create columns for links
+                            cols = st.columns(min(3, len(links)))
+                            for idx, (platform, url) in enumerate(links.items()):
+                                with cols[idx % 3]:
+                                    st.markdown(f"[🔗 {platform}]({url})")
+                        
+                        # Display additional info
+                        info = {k: v for k, v in result.items() if k not in ['Platform', 'Query', 'Type'] and not (isinstance(v, str) and v.startswith('http'))}
+                        if info:
+                            for key, value in info.items():
+                                st.write(f"**{key}:** {value}")
+                
+                # Copy button for query
+                if st.button("📋 Copy Query", key="copy_universal"):
+                    st.code(universal_query, language=None)
+                    st.info("✅ Truy vấn đã được hiển thị để copy!")
+            else:
+                st.warning("⚠️ Vui lòng nhập thông tin tìm kiếm!")
+
+# Analytics Tab
+with tab7:
     st.header("📊 Thống kê & Phân tích")
     
     # Display search statistics

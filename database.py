@@ -169,7 +169,7 @@ def get_search_trends(days: int = 7):
                 search_type,
                 COUNT(*) as search_count
             FROM search_history 
-            WHERE created_at >= NOW() - INTERVAL :days DAY
+            WHERE created_at >= CURRENT_DATE - INTERVAL :days DAY
             GROUP BY DATE(created_at), search_type
             ORDER BY search_date DESC, search_type
         """)
