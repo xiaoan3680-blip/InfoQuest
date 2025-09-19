@@ -210,16 +210,15 @@ def universal_search(query):
             "LinkedIn Search": f"https://www.linkedin.com/search/results/people/?keywords={query}"
         })
         
-        # Try username search on social platforms
-        if is_username:
-            results.append({
-                "Platform": "Social Media",
-                "Query": username_part,
-                "Instagram": f"https://www.instagram.com/{username_part}/",
-                "TikTok": f"https://www.tiktok.com/@{username_part}",
-                "YouTube": f"https://www.youtube.com/@{username_part}",
-                "Twitter": f"https://twitter.com/{username_part}"
-            })
+        # Add username search on social platforms for the email username part
+        results.append({
+            "Platform": "Social Media",
+            "Query": username_part,
+            "Instagram": f"https://www.instagram.com/{username_part}/",
+            "TikTok": f"https://www.tiktok.com/@{username_part}",
+            "YouTube": f"https://www.youtube.com/@{username_part}",
+            "Twitter": f"https://twitter.com/{username_part}"
+        })
     
     elif is_phone:
         # Phone number search
@@ -714,8 +713,9 @@ st.markdown("---")
 st.markdown(
     """
     <div style='text-align: center; color: gray; font-size: 14px;'>
-        <p>Checker Pro - Công cụ tra cứu thông tin social media</p>
-        <p>Hỗ trợ: Facebook ID, Số điện thoại, TikTok Username</p>
+        <p>Checker Pro - Nền tảng tìm kiếm thông tin social media</p>
+        <p>Hỗ trợ: Facebook ID, Số điện thoại, TikTok, Instagram, YouTube, Tìm kiếm tổng hợp</p>
+        <p>Tính năng: Lưu trữ lâu dài, Thống kê phân tích, Xuất báo cáo</p>
     </div>
     """, 
     unsafe_allow_html=True
