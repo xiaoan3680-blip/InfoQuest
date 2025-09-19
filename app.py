@@ -4,11 +4,58 @@ import pandas as pd
 import re
 import os
 import json
+import time
+import random
 from io import BytesIO
 from database import save_search_result, get_search_history, get_search_stats, get_search_trends
 
+# Configure requests session with better settings
+session = requests.Session()
+session.headers.update({
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+    'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
+    'Accept-Language': 'en-US,en;q=0.5',
+    'Accept-Encoding': 'gzip, deflate',
+    'Connection': 'keep-alive',
+    'Upgrade-Insecure-Requests': '1',
+})
+
 # Get Facebook access token from environment variables
 ACCESS_TOKEN = os.getenv("ACCESS_TOKEN", "YOUR_FACEBOOK_ACCESS_TOKEN")
+
+@st.cache_data(ttl=300)  # Cache for 5 minutes
+def safe_request(url, headers=None, max_retries=3, delay_range=(1, 3)):
+    """
+    Make a safe HTTP request with retry logic and rate limiting
+    """
+    if headers is None:
+        headers = {}
+    
+    for attempt in range(max_retries):
+        try:
+            # Add random delay to avoid rate limiting
+            if attempt > 0:
+                delay = random.uniform(*delay_range)
+                time.sleep(delay)
+            
+            response = session.get(url, headers=headers, timeout=15)
+            
+            if response.status_code == 200:
+                return response
+            elif response.status_code == 429:  # Too Many Requests
+                time.sleep(5)  # Wait longer for rate limit
+                continue
+            elif response.status_code in [403, 404]:
+                break  # Don't retry for these
+            else:
+                continue
+                
+        except requests.RequestException as e:
+            if attempt == max_retries - 1:
+                raise e
+            continue
+    
+    return None
 
 def get_fb_info(fb_id):
     """
@@ -41,96 +88,156 @@ def check_phone(phone):
         "Truecaller": f"https://www.truecaller.com/search/vn/{phone}"
     }
 
+@st.cache_data(ttl=600)  # Cache for 10 minutes
 def check_tiktok(username):
     """
-    Check TikTok profile information by scraping the profile page
+    Check TikTok profile information with improved accuracy
     """
     url = f"https://www.tiktok.com/@{username}"
-    headers = {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36"
-    }
+    
     try:
-        res = requests.get(url, headers=headers, timeout=10)
-        if res.status_code == 200:
-            html = res.text
-            # Extract nickname from the HTML
-            match_name = re.search(r'"nickname":"(.*?)"', html)
-            nickname = match_name.group(1) if match_name else "Không tìm thấy"
-            
-            # Extract avatar URL
-            match_avatar = re.search(r'"avatarLarger":"(.*?)"', html)
-            avatar = match_avatar.group(1).replace("\\u0026", "&") if match_avatar else ""
-            
-            # Extract unique ID
-            match_id = re.search(r'"uniqueId":"(.*?)"', html)
-            unique_id = match_id.group(1) if match_id else username
-            
-            return {
-                "Loại": "TikTok",
-                "Username": unique_id,
-                "Tên hiển thị": nickname,
-                "Link": url,
-                "Avatar": avatar
-            }
-        else:
-            return {"Loại": "TikTok", "Username": username, "Lỗi": f"Status {res.status_code}"}
+        response = safe_request(url)
+        if response is None:
+            return {"Loại": "TikTok", "Username": username, "Lỗi": "Không thể kết nối"}
+        
+        html = response.text
+        
+        # Multiple patterns for better accuracy
+        patterns = {
+            'nickname': [
+                r'"nickname":"([^"]+)"',
+                r'<title>([^|]+)\|',
+                r'"author":{"id":"[^"]+","uniqueId":"[^"]+","nickname":"([^"]+)"'
+            ],
+            'uniqueId': [
+                r'"uniqueId":"([^"]+)"',
+                r'/@([^/"]+)',
+                r'"author":{"id":"[^"]+","uniqueId":"([^"]+)"'
+            ],
+            'avatar': [
+                r'"avatarLarger":"([^"]+)"',
+                r'"avatarMedium":"([^"]+)"',
+                r'"avatarThumb":"([^"]+)"'
+            ]
+        }
+        
+        result = {
+            "Loại": "TikTok",
+            "Username": username,
+            "Tên hiển thị": "Không xác định",
+            "Link": url,
+            "Avatar": ""
+        }
+        
+        # Try multiple patterns for each field
+        for field, pattern_list in patterns.items():
+            for pattern in pattern_list:
+                match = re.search(pattern, html)
+                if match:
+                    value = match.group(1)
+                    if field == 'nickname':
+                        result["Tên hiển thị"] = value.replace('\\u', '')
+                    elif field == 'uniqueId':
+                        result["Username"] = value
+                    elif field == 'avatar':
+                        result["Avatar"] = value.replace("\\u0026", "&")
+                    break
+        
+        # Check if profile exists by looking for key indicators
+        if '"statusCode":404' in html or 'Không thể tìm thấy' in html:
+            return {"Loại": "TikTok", "Username": username, "Lỗi": "Profile không tồn tại"}
+        
+        return result
+        
     except Exception as e:
-        return {"Loại": "TikTok", "Username": username, "Lỗi": str(e)}
+        return {"Loại": "TikTok", "Username": username, "Lỗi": f"Lỗi xử lý: {str(e)}"}
 
+@st.cache_data(ttl=600)  # Cache for 10 minutes
 def check_instagram(username):
     """
-    Check Instagram profile information
+    Check Instagram profile information with improved accuracy
     """
     url = f"https://www.instagram.com/{username}/"
-    headers = {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36"
-    }
-    try:
-        res = requests.get(url, headers=headers, timeout=10)
-        if res.status_code == 200:
-            html = res.text
+    
+    # Try different user agents for better success rate
+    user_agents = [
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 14_7_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/14.1.2 Mobile/15E148 Safari/604.1",
+        "Mozilla/5.0 (Android 10; Mobile; rv:81.0) Gecko/81.0 Firefox/81.0",
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+    ]
+    
+    for user_agent in user_agents:
+        try:
+            headers = {'User-Agent': user_agent}
+            response = safe_request(url, headers=headers)
             
-            # Check if profile exists (look for specific patterns)
-            if '"is_private":' in html:
-                # Extract basic information from JSON-LD or meta tags
-                full_name = "Không xác định"
-                avatar = ""
-                is_private = False
+            if response is None:
+                continue
                 
-                # Try to extract full name
-                match_name = re.search(r'"full_name":"(.*?)"', html)
-                if match_name:
-                    full_name = match_name.group(1).replace('\\u', '')
+            html = response.text
+            
+            # Multiple extraction patterns for better accuracy
+            patterns = {
+                'full_name': [
+                    r'"full_name":"([^"]+)"',
+                    r'<meta property="og:title" content="([^"]+)"',
+                    r'"title":"([^"]+)"'
+                ],
+                'avatar': [
+                    r'"profile_pic_url":"([^"]+)"',
+                    r'"profile_pic_url_hd":"([^"]+)"',
+                    r'<meta property="og:image" content="([^"]+)"'
+                ],
+                'is_private': [
+                    r'"is_private":(true|false)',
+                    r'"isPrivate":(true|false)'
+                ]
+            }
+            
+            result = {
+                "Loại": "Instagram",
+                "Username": username,
+                "Tên hiển thị": "Không xác định",
+                "Link": url,
+                "Avatar": "",
+                "Riêng tư": "Không xác định"
+            }
+            
+            # Check if profile exists
+            if '"GraphUser"' in html or '"is_private"' in html or username.lower() in html.lower():
+                # Extract information using multiple patterns
+                for field, pattern_list in patterns.items():
+                    for pattern in pattern_list:
+                        match = re.search(pattern, html)
+                        if match:
+                            value = match.group(1)
+                            if field == 'full_name':
+                                result["Tên hiển thị"] = value.replace('\\u', '').strip()
+                            elif field == 'avatar':
+                                result["Avatar"] = value.replace("\\u0026", "&")
+                            elif field == 'is_private':
+                                result["Riêng tư"] = "Có" if value == 'true' else "Không"
+                            break
                 
-                # Try to extract profile picture
-                match_avatar = re.search(r'"profile_pic_url":"(.*?)"', html)
-                if match_avatar:
-                    avatar = match_avatar.group(1).replace("\\u0026", "&")
-                
-                # Check if private
-                if '"is_private":true' in html:
-                    is_private = True
-                
-                return {
-                    "Loại": "Instagram",
-                    "Username": username,
-                    "Tên hiển thị": full_name,
-                    "Link": url,
-                    "Avatar": avatar,
-                    "Riêng tư": "Có" if is_private else "Không"
-                }
+                return result
             else:
-                return {"Loại": "Instagram", "Username": username, "Lỗi": "Profile không tồn tại hoặc bị khóa"}
-        else:
-            return {"Loại": "Instagram", "Username": username, "Lỗi": f"Status {res.status_code}"}
-    except Exception as e:
-        return {"Loại": "Instagram", "Username": username, "Lỗi": str(e)}
+                # Try next user agent
+                continue
+                
+        except Exception:
+            continue
+    
+    return {"Loại": "Instagram", "Username": username, "Lỗi": "Không thể truy cập hoặc profile không tồn tại"}
 
+@st.cache_data(ttl=600)  # Cache for 10 minutes
 def check_youtube(channel_input):
     """
-    Check YouTube channel information
+    Check YouTube channel information with improved accuracy
     """
-    # Handle both channel URLs and channel names
+    # Handle different YouTube URL formats
+    channel_name = channel_input
+    url = f"https://www.youtube.com/@{channel_input}"
+    
     if "youtube.com" in channel_input:
         url = channel_input
         if "/c/" in channel_input:
@@ -139,49 +246,84 @@ def check_youtube(channel_input):
             channel_name = channel_input.split("/channel/")[-1]
         elif "/@" in channel_input:
             channel_name = channel_input.split("/@")[-1]
-        else:
-            channel_name = "Unknown"
-    else:
-        channel_name = channel_input
-        url = f"https://www.youtube.com/@{channel_name}"
+        elif "/user/" in channel_input:
+            channel_name = channel_input.split("/user/")[-1]
     
-    headers = {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36"
-    }
+    # Try multiple URL formats
+    urls_to_try = [
+        f"https://www.youtube.com/@{channel_name}",
+        f"https://www.youtube.com/c/{channel_name}",
+        f"https://www.youtube.com/user/{channel_name}",
+        url if "youtube.com" in url else f"https://www.youtube.com/@{channel_name}"
+    ]
     
-    try:
-        res = requests.get(url, headers=headers, timeout=10)
-        if res.status_code == 200:
-            html = res.text
+    for attempt_url in urls_to_try:
+        try:
+            response = safe_request(attempt_url)
+            if response is None:
+                continue
+                
+            html = response.text
             
-            # Check if channel exists
-            if '"@' in html or 'channel' in html.lower():
-                # Extract channel title
-                match_title = re.search(r'"title":"(.*?)"', html)
-                title = match_title.group(1) if match_title else "Không xác định"
+            # Multiple patterns for better extraction
+            patterns = {
+                'title': [
+                    r'"title":"([^"]+)"',
+                    r'<meta name="title" content="([^"]+)"',
+                    r'<title>([^|]+)',
+                    r'"channelMetadataRenderer":\{"title":"([^"]+)"'
+                ],
+                'subscribers': [
+                    r'"subscriberCountText":\{"simpleText":"([^"]+)"',
+                    r'"subscriberCountText":\{"runs":\[\{"text":"([^"]+)"',
+                    r'"subscribers":{"simpleText":"([^"]+)"'
+                ],
+                'avatar': [
+                    r'"avatar":\{"thumbnails":\[\{"url":"([^"]+)"',
+                    r'"channelThumbnailWithLinkRenderer":\{"thumbnail":\{"thumbnails":\[\{"url":"([^"]+)"',
+                    r'<link rel="image_src" href="([^"]+)"'
+                ]
+            }
+            
+            # Check if this is a valid channel page
+            if ('"@' + channel_name in html or 
+                'ytInitialData' in html or 
+                'channelMetadataRenderer' in html or
+                'c4TabbedHeaderRenderer' in html):
                 
-                # Extract subscriber count (if available)
-                match_subs = re.search(r'"subscriberCountText":\{"simpleText":"(.*?)"', html)
-                subscribers = match_subs.group(1) if match_subs else "Không xác định"
-                
-                # Extract avatar
-                match_avatar = re.search(r'"avatar":\{"thumbnails":\[\{"url":"(.*?)"', html)
-                avatar = match_avatar.group(1) if match_avatar else ""
-                
-                return {
+                result = {
                     "Loại": "YouTube",
                     "Channel": channel_name,
-                    "Tên kênh": title,
-                    "Link": url,
-                    "Avatar": avatar,
-                    "Subscribers": subscribers
+                    "Tên kênh": "Không xác định",
+                    "Link": attempt_url,
+                    "Avatar": "",
+                    "Subscribers": "Không xác định"
                 }
-            else:
-                return {"Loại": "YouTube", "Channel": channel_name, "Lỗi": "Kênh không tồn tại"}
-        else:
-            return {"Loại": "YouTube", "Channel": channel_name, "Lỗi": f"Status {res.status_code}"}
-    except Exception as e:
-        return {"Loại": "YouTube", "Channel": channel_name, "Lỗi": str(e)}
+                
+                # Extract information using multiple patterns
+                for field, pattern_list in patterns.items():
+                    for pattern in pattern_list:
+                        match = re.search(pattern, html)
+                        if match:
+                            value = match.group(1)
+                            if field == 'title':
+                                result["Tên kênh"] = value.replace('\\u', '').strip()
+                                if ' - YouTube' in result["Tên kênh"]:
+                                    result["Tên kênh"] = result["Tên kênh"].replace(' - YouTube', '')
+                            elif field == 'subscribers':
+                                result["Subscribers"] = value
+                            elif field == 'avatar':
+                                result["Avatar"] = value
+                            break
+                
+                # Validate we found meaningful data
+                if result["Tên kênh"] != "Không xác định" or result["Subscribers"] != "Không xác định":
+                    return result
+                
+        except Exception:
+            continue
+    
+    return {"Loại": "YouTube", "Channel": channel_name, "Lỗi": "Không thể tìm thấy kênh hoặc kết nối thất bại"}
 
 def universal_search(query):
     """
